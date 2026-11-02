@@ -181,6 +181,29 @@ La commande `clean verify` lance tous les tests et génère les rapports :
 
 Aucun seuil de couverture ne bloque la construction. Le rapport porte sur toute l’application ; les huit tests CRUD individuels concernent uniquement Foyer ; les tests de régression supplémentaires couvrent les corrections Sonar. La couverture des autres modules reste à construire avec les autres membres du groupe. Les fichiers sous `target/` et les credentials locaux ne sont pas versionnés.
 
+## Publication Maven vers Nexus
+
+Préparer deux dépôts hébergés Maven2 : `foyer-snapshots` (politique SNAPSHOT, redéploiement autorisé) et `foyer-releases` (politique RELEASE, redéploiement désactivé). Avec Nexus Community Edition, terminer la configuration initiale et accepter sa licence avant les transferts.
+
+Après avoir choisi Java 17 et chargé les variables de test comme ci-dessus, créer à la racine le fichier local ignoré `.env.nexus.local` :
+
+```dotenv
+NEXUS_URL=http://127.0.0.1:8081
+NEXUS_USERNAME=<utilisateur_de_deploiement>
+NEXUS_PASSWORD=<mot_de_passe_de_deploiement>
+```
+
+Charger ces valeurs dans PowerShell puis publier :
+
+```powershell
+$nexusSettings = ConvertFrom-StringData (Get-Content .env.nexus.local -Raw)
+$env:NEXUS_USERNAME = $nexusSettings.NEXUS_USERNAME
+$env:NEXUS_PASSWORD = $nexusSettings.NEXUS_PASSWORD
+.\mvnw.cmd -B -s config/maven-settings.xml clean deploy "-Dnexus.url=$($nexusSettings.NEXUS_URL)"
+```
+
+Dans Jenkins, fournir `NEXUS_USERNAME` et `NEXUS_PASSWORD` comme credentials, puis remplacer l’URL locale par `-Dnexus.url=<URL_NEXUS>`. Pour un Nexus distant, utiliser HTTPS afin de protéger ces credentials ; HTTP est réservé ici à la boucle locale. Maven envoie automatiquement une version `SNAPSHOT` au dépôt snapshots et une version stable au dépôt releases. Les releases sont immuables : sur la branche `release/*`, mettre à jour la version du POM avant publication et garder une version `SNAPSHOT` sur `development`. Utiliser un compte de déploiement Nexus dédié ; le compte administrateur ne sert pas à publier.
+
 ## Analyse SonarQube locale
 
 Le scanner Maven est fixé à la version `5.8.0.7211`. Le projet d’analyse local, privé, utilise la clé `ICE5-G10-foyer`. Le rapport JaCoCo XML est importé explicitement. Les secrets Sonar ne doivent figurer ni dans le POM, ni dans une commande, ni dans Git.

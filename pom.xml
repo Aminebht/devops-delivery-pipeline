@@ -19,7 +19,18 @@
         <sonar.projectKey>ICE5-G10-foyer</sonar.projectKey>
         <sonar.projectName>ICE5 G10 Foyer</sonar.projectName>
         <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <nexus.url>http://127.0.0.1:8081</nexus.url>
     </properties>
+    <distributionManagement>
+        <repository>
+            <id>foyer-releases</id>
+            <url>${nexus.url}/repository/foyer-releases/</url>
+        </repository>
+        <snapshotRepository>
+            <id>foyer-snapshots</id>
+            <url>${nexus.url}/repository/foyer-snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
