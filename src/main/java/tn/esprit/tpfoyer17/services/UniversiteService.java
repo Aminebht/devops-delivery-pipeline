@@ -4,7 +4,9 @@ import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import tn.esprit.tpfoyer17.entities.Universite;
 import tn.esprit.tpfoyer17.repositories.FoyerRepository;
 import tn.esprit.tpfoyer17.repositories.UniversiteRepository;
@@ -31,7 +33,8 @@ public class UniversiteService implements IUniversiteService{
 
     @Override
     public Universite getUniversiteById(long idUniversite) {
-        return universiteRepository.findById(idUniversite).get();
+        return universiteRepository.findById(idUniversite)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Universite " + idUniversite + " not found"));
     }
 
     @Override
@@ -48,13 +51,17 @@ public class UniversiteService implements IUniversiteService{
     @Override
     public Universite affecterFoyerAUniversite(long idFoyer, String nomUniversite) {
         Universite universite = universiteRepository.findByNomUniversite(nomUniversite);
-        universite.setFoyer(foyerRepository.findById(idFoyer).get());
+        if (universite == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Universite " + nomUniversite + " not found");
+        }
+        universite.setFoyer(foyerRepository.findById(idFoyer)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Foyer " + idFoyer + " not found")));
         return universiteRepository.save(universite);
     }
 
     @Override
     public Universite desaffecterFoyerAUniversite(long idUniversite) {
-        Universite universite = universiteRepository.findById(idUniversite).get();
+        Universite universite = getUniversiteById(idUniversite);
         universite.setFoyer(null);
         return universiteRepository.save(universite);
     }

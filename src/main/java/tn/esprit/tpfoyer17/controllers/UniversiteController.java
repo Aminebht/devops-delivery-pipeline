@@ -6,6 +6,7 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import tn.esprit.tpfoyer17.entities.Universite;
+import tn.esprit.tpfoyer17.dto.UniversiteRequest;
 import tn.esprit.tpfoyer17.services.IUniversiteService;
 
 import java.util.List;
@@ -19,8 +20,8 @@ public class UniversiteController {
     IUniversiteService universiteService;
 
     @PostMapping("add")
-    public Universite addingUniversite(@RequestBody Universite universite){
-        return universiteService.addUniversite(universite);
+    public Universite addingUniversite(@RequestBody UniversiteRequest request){
+        return universiteService.addUniversite(request.toEntity(false));
     }
     @GetMapping("getAll")
     public List<Universite> gettingAllUniversite(){
@@ -38,8 +39,8 @@ public class UniversiteController {
     }
 
     @PutMapping("update")
-    public Universite updatingUniversite(@RequestBody Universite universite){
-        return universiteService.updateUniversite(universite);
+    public Universite updatingUniversite(@RequestBody UniversiteRequest request){
+        return universiteService.updateUniversite(request.toEntity(true));
     }
 
     @PutMapping("affecter-foyer-universite")

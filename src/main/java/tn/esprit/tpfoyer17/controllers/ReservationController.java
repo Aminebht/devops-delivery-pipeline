@@ -6,6 +6,7 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import tn.esprit.tpfoyer17.entities.Reservation;
+import tn.esprit.tpfoyer17.dto.ReservationRequest;
 import tn.esprit.tpfoyer17.services.IReservationService;
 
 import java.util.Date;
@@ -36,8 +37,10 @@ public class ReservationController {
     }
 
     @PutMapping("update")
-    public Reservation updatingReservation(@RequestBody Reservation reservation){
-        return reservationService.updateReservation(reservation);
+    public Reservation updatingReservation(@RequestBody ReservationRequest request){
+        Reservation update = request.toEntity();
+        update.setEstValide(reservationService.getReservationById(request.getIdReservation()).isEstValide());
+        return reservationService.updateReservation(update);
     }
 
     @PutMapping("ajouter-reservation")

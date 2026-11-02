@@ -10,7 +10,7 @@ Projet du groupe 10, composé de 4 étudiants. Ce dépôt contient la base Sprin
 - API REST pour Foyer, Bloc, Chambre, Étudiant, Réservation et Université.
 - Documentation Swagger/OpenAPI.
 
-Les sources applicatives proviennent de l’archive `tpFoyer.zip` partagée par l’enseignante. L’import initial conserve leur comportement. Le seul test fourni est un test de chargement du contexte Spring ; les fonctionnalités n’ont pas encore été validées par exécution.
+Les sources applicatives proviennent de l’archive `tpFoyer.zip` partagée par l’enseignante. L’import initial conserve leur comportement. La base fournie contenait un test de chargement du contexte Spring. Le dépôt comprend maintenant les tests CRUD Foyer avec et sans Mockito, décrits ci-dessous.
 
 ## Démarrage local sous Windows
 
@@ -122,3 +122,84 @@ git push origin 0.1.0
 ```
 
 Cette séquence est un mode opératoire pour les futures versions ; elle ne signifie pas qu’une release `0.1.0` existe déjà.
+
+## Tests Foyer et couverture
+
+Le module Foyer comporte huit tests CRUD JUnit 5 : quatre avec Mockito dans `FoyerServiceMockitoTest` et quatre avec Spring et MySQL dans `FoyerServiceTest`. Chaque classe teste l’ajout, la lecture, la modification et la suppression. Le test `contextLoads` reste présent. Les tests de régression des DTO et des entités absentes complètent les huit tests CRUD individuels, qui restent distincts. Consulter les rapports Surefire pour le nombre total courant.
+
+### Tests avec Mockito
+
+Ces tests simulent les repositories et ne nécessitent aucune connexion MySQL ni aucun mot de passe :
+
+```powershell
+.\mvnw.cmd -B -Dtest=FoyerServiceMockitoTest test
+```
+
+### Tests sans Mockito
+
+Le profil de test utilise uniquement la base **`tpFoyer17_test`** et le compte **`foyer_test`**. Sur le serveur MySQL existant, un administrateur prépare une fois cette base et ce compte, avec un mot de passe propre aux tests :
+
+```sql
+CREATE DATABASE IF NOT EXISTS tpFoyer17_test;
+CREATE USER IF NOT EXISTS 'foyer_test'@'%' IDENTIFIED BY '<mot_de_passe_test>';
+GRANT ALL PRIVILEGES ON tpFoyer17_test.* TO 'foyer_test'@'%';
+```
+
+Si le compte existe déjà, utiliser son mot de passe actuel. Ne lui attribuer aucun droit sur la base applicative. Le serveur MySQL doit être démarré avant les tests, y compris dans l’environnement Jenkins.
+
+Créer à la racine du dépôt un fichier local **`.env.test.local`**, ignoré par Git :
+
+```dotenv
+FOYER_TEST_DB_PASSWORD=<mot_de_passe_test>
+FOYER_TEST_DB_HOST=127.0.0.1
+FOYER_TEST_DB_PORT=3306
+```
+
+Maven ne lit pas ce fichier automatiquement. Depuis la racine du dépôt, charger les variables dans le processus PowerShell, choisir un JDK 17 installé et lancer la vérification :
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.19.10-hotspot'
+$env:PATH = "$env:JAVA_HOME\bin;" + $env:PATH
+$testSettings = ConvertFrom-StringData (Get-Content .env.test.local -Raw)
+$env:FOYER_TEST_DB_PASSWORD = $testSettings.FOYER_TEST_DB_PASSWORD
+$env:FOYER_TEST_DB_HOST = $testSettings.FOYER_TEST_DB_HOST
+$env:FOYER_TEST_DB_PORT = $testSettings.FOYER_TEST_DB_PORT
+.\mvnw.cmd -B clean verify
+```
+
+Adapter le chemin du JDK à son installation. Dans Jenkins, fournir les mêmes variables avec les credentials Jenkins, sans versionner ni afficher le mot de passe.
+
+Les tests Spring imposent la connexion de test même si le terminal contient encore les variables datasource de l’application. Le profil de test recrée puis supprime ses tables (`create-drop`) ; ne placer aucune donnée à conserver dans `tpFoyer17_test`. Les quatre tests CRUD sont indépendants et transactionnels ; leurs données sont annulées après chaque méthode. Les vérifications de persistance utilisent `flush` puis `clear` pour relire les données depuis MySQL.
+
+### Rapport JaCoCo
+
+La commande `clean verify` lance tous les tests et génère les rapports :
+
+- `target/site/jacoco/index.html` : rapport HTML à ouvrir localement.
+- `target/site/jacoco/jacoco.xml` : rapport XML utilisable par SonarQube.
+- `target/surefire-reports/` : résultats détaillés des tests.
+
+Aucun seuil de couverture ne bloque la construction. Le rapport porte sur toute l’application ; les huit tests CRUD individuels concernent uniquement Foyer ; les tests de régression supplémentaires couvrent les corrections Sonar. La couverture des autres modules reste à construire avec les autres membres du groupe. Les fichiers sous `target/` et les credentials locaux ne sont pas versionnés.
+
+## Analyse SonarQube locale
+
+Le scanner Maven est fixé à la version `5.8.0.7211`. Le projet d’analyse local, privé, utilise la clé `ICE5-G10-foyer`. Le rapport JaCoCo XML est importé explicitement. Les secrets Sonar ne doivent figurer ni dans le POM, ni dans une commande, ni dans Git.
+
+Après avoir chargé les variables MySQL de test et choisi Java 17 comme indiqué ci-dessus, charger le token d’analyse depuis le fichier local ignoré `.env.sonar.local` :
+
+```powershell
+$sonarSettings = ConvertFrom-StringData (Get-Content .env.sonar.local -Raw)
+$env:SONAR_HOST_URL = $sonarSettings.SONAR_HOST_URL
+$env:SONAR_TOKEN = $sonarSettings.SONAR_TOKEN
+.\mvnw.cmd -B clean verify sonar:sonar -Dsonar.qualitygate.wait=true "-Dsonar.java.jdkHome=$env:JAVA_HOME"
+```
+
+Le serveur local est accessible sur `http://127.0.0.1:9000`. Le token est limité à l’analyse de ce projet ; conserver les credentials d’administration séparés des credentials Jenkins utilisés pour les analyses. Le fichier local n’est pas chargé automatiquement par Maven et ne doit pas être partagé. Le scanner utilise son JRE provisionné pour l’analyse ; le projet reste compilé et testé avec Java 17.
+
+Le tableau Sonar du projet local affiche `main`, alors que le clone peut être sur `feature/tests-foyer`. Une analyse du clone ne fusionne ni ne publie une branche Git. Le passage du quality gate ne dispense pas de lire les problèmes du code global, notamment lors d’une première analyse.
+
+Les corrections d’entrée API utilisent des DTO explicites. Les routes et les champs scalaires restent les mêmes ; les identifiants numériques fournis à la création sont ignorés, et ceux des mises à jour sont conservés. Les relations déjà acceptées utilisent seulement leurs identifiants sous les propriétés existantes, par exemple `"foyer":{"idFoyer":7}`. Les autres champs d’un objet imbriqué ne sont pas écrits en base. Les références malformées renvoient HTTP 400. Les propriétés Foyer/Chambre déjà ignorées restent ignorées.
+
+La validité d’une réservation (`estValide`) est calculée côté serveur et reste présente dans les réponses. Un client ne peut plus la changer dans le corps de la requête de mise à jour : la valeur stockée est préservée. Une entité absente dans les recherches par identifiant renvoie HTTP 404. Les tests `RequestDtoControllerTest` et `MissingEntityServiceTest` vérifient ces corrections en complément des huit tests CRUD individuels.
+
+La commande d’analyse, les résultats initiaux, les corrections, les tests et les résultats suivants sont conservés dans la trace du projet, hors du dépôt Git. Aucune règle n’est désactivée et aucun fichier source n’est exclu pour faire passer l’analyse.

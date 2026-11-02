@@ -7,7 +7,7 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import tn.esprit.tpfoyer17.entities.Etudiant;
-import tn.esprit.tpfoyer17.entities.Etudiant;
+import tn.esprit.tpfoyer17.dto.EtudiantRequest;
 import tn.esprit.tpfoyer17.repositories.EtudiantRepository;
 import tn.esprit.tpfoyer17.services.IEtudiantService;
 
@@ -24,8 +24,8 @@ public class EtudiantController {
     EtudiantRepository etudiantRepository;
 
     @PostMapping("add")
-    public Etudiant addEtudiant(@Valid @RequestBody Etudiant etudiant){
-        return etudiantRepository.save(etudiant);
+    public Etudiant addEtudiant(@Valid @RequestBody EtudiantRequest request){
+        return etudiantRepository.save(request.toEntity(false));
     }
 
 
@@ -45,7 +45,7 @@ public class EtudiantController {
     }
 
     @PutMapping("update")
-    public Etudiant updatingEtudiant(@RequestBody Etudiant etudiant){
-        return etudiantService.updateEtudiant(etudiant);
+    public Etudiant updatingEtudiant(@RequestBody EtudiantRequest request){
+        return etudiantService.updateEtudiant(request.toEntity(true));
     }
 }
