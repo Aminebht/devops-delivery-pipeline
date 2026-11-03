@@ -274,3 +274,11 @@ Invoke-WebRequest 'http://127.0.0.1:18082/tpFoyer17/api/foyers/getAll'
 ```
 
 Le démarrage utilise la base locale déjà préparée. Le port 18082 est accessible sur le PC et Swagger se trouve sous `/tpFoyer17/swagger-ui/index.html`.
+
+## Publication Docker Hub avec Jenkins
+
+Après les tests, le quality gate SonarQube et la publication Nexus, `DOCKER BUILD` construit l’image avec le JAR Maven et le `Dockerfile` du dépôt. Le tag reprend le numéro du build Jenkins. Le label OCI `org.opencontainers.image.revision` indique le SHA Git complet. L’agent Windows utilise le moteur Linux de Docker Desktop.
+
+Laisser `DOCKERHUB_REPOSITORY` vide pour obtenir l’image locale `foyer-app:<BUILD_NUMBER>`. Pour publier, utiliser **Build with Parameters**, puis indiquer un dépôt Docker Hub existant au format `namespace/repository`. Créer au préalable le credential Jenkins `foyer-dockerhub` de type **Username with password**. Saisir le nom du compte Docker Hub et un jeton avec droits de lecture et d’écriture.
+
+`DOCKER HUB PUSH` publie le tag du numéro de build et le tag du SHA Git complet. Jenkins récupère ensuite le tag SHA depuis Docker Hub et vérifie que l’identifiant de l’image correspond au résultat du build. Le digest affiché permet de retrouver précisément l’image pour le déploiement suivant.
