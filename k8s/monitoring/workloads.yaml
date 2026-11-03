@@ -95,12 +95,13 @@ spec:
             httpGet:
               path: /api/health
               port: http
+              timeoutSeconds: 3
           resources:
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 192Mi
             limits:
-              memory: 384Mi
+              memory: 640Mi
           volumeMounts:
             - name: datasource
               mountPath: /etc/grafana/provisioning/datasources
