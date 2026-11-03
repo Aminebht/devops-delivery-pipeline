@@ -142,6 +142,8 @@ pipeline {
                             New-Item -ItemType Directory -Path $config | Out-Null
                             $env:DOCKER_CONFIG = $config
                             Set-Content -LiteralPath (Join-Path $config 'config.json') -Value '{"auths":{"https://index.docker.io/v1/":{}}}' -Encoding Ascii
+                            # Jenkins sets the console input encoding to UTF-8 with a BOM.
+                            [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
                             $env:DOCKERHUB_TOKEN | & $docker --host $env:DOCKER_HOST login --username $env:DOCKERHUB_USERNAME --password-stdin
                             if ($LASTEXITCODE -ne 0) { throw 'Docker Hub login failed.' }
                             $buildTag = "${repository}:$buildNumber"
