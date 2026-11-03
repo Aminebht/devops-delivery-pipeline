@@ -19,3 +19,13 @@ terraform -chdir=terraform plan "-var-file=$inputs" "-out=$plan"
 ```
 
 Le plan attendu propose deux créations. Conserver les variables et le plan hors du dépôt. La création des ressources EKS est une étape distincte après validation du plan et des permissions du lab.
+
+## Déploiement EKS depuis Jenkins
+
+Dans Jenkins, activer `DEPLOY_TO_EKS` et renseigner `DOCKERHUB_REPOSITORY` avec le dépôt Docker Hub de Foyer. La pipeline vérifie le profil AWS, initialise et valide Terraform, prépare le plan, met à jour le kubeconfig EKS et déploie le digest publié par le build. Elle vérifie ensuite le volume MySQL et les réponses HTTP de Swagger et de l’API.
+
+L’agent Windows doit pouvoir lire le profil `default` du lab et les fichiers privés dans `%LOCALAPPDATA%\Foyer-Terraform`. Le dossier `eks-live` contient l’état Terraform déjà utilisé pour ce cluster. L’agent utilise ce même état pour éviter de créer un second cluster. Ne pas exécuter une commande Terraform manuelle sur cet état en même temps qu’un build Jenkins. Le kubeconfig EKS reste dans le dossier privé et le cluster local fournit le secret Docker Hub en lecture seule si ce secret manque dans EKS.
+
+Un plan sans changement réutilise le cluster existant. `EKS_APPROVE_CREATE` autorise uniquement la création du cluster prévu et de son groupe de nœuds si l’état est présent et que le cluster n’existe pas. Les plans qui modifient, remplacent ou suppriment des ressources s’arrêtent avant l’application. Laisser `DEPLOY_TO_EKS` désactivé pour un build sans déploiement.
+
+Pour cette démonstration, le volume MySQL est lié au disque du seul nœud. Les données restent disponibles après un redémarrage du pod sur le même nœud.

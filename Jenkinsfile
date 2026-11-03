@@ -8,12 +8,14 @@ pipeline {
     options {
         disableConcurrentBuilds()
         skipDefaultCheckout(true)
-        timeout(time: 20, unit: 'MINUTES')
+        timeout(time: params.DEPLOY_TO_EKS ? 45 : 20, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
     parameters {
         string(name: 'DOCKERHUB_REPOSITORY', defaultValue: '', description: 'Optional Docker Hub namespace/repository; empty builds a local-only image.')
+        booleanParam(name: 'DEPLOY_TO_EKS', defaultValue: false, description: 'Run the reviewed Terraform plan and deploy the verified Docker Hub image to the Learner Lab EKS cluster.')
+        booleanParam(name: 'EKS_APPROVE_CREATE', defaultValue: false, description: 'Allow Terraform to create the approved EKS cluster and one worker if both are absent.')
     }
 
     environment {
@@ -26,6 +28,14 @@ pipeline {
     stages {
         stage('CHECKOUT GIT') {
             steps {
+                script {
+                    if (params.DEPLOY_TO_EKS && !params.DOCKERHUB_REPOSITORY?.trim()) {
+                        error('DEPLOY_TO_EKS requires DOCKERHUB_REPOSITORY.')
+                    }
+                    if (params.EKS_APPROVE_CREATE && !params.DEPLOY_TO_EKS) {
+                        error('EKS_APPROVE_CREATE requires DEPLOY_TO_EKS.')
+                    }
+                }
                 checkout([
                     $class: 'GitSCM',
                     branches: [[name: '*/development']],
@@ -168,6 +178,7 @@ pipeline {
                             $digestPattern = '^(docker.io/)?' + [regex]::Escape($repository) + '@sha256:[a-f0-9]{64}$'
                             $registryRefs = @($repoDigests | ConvertFrom-Json | Where-Object { $_ -cmatch $digestPattern })
                             if ($registryRefs.Count -ne 1) { throw 'Expected a single digest for the pulled repository.' }
+                            Set-Content -LiteralPath 'target/dockerhub-image.txt' -Value $registryRefs[0] -Encoding Ascii
                             Write-Output ('Verified Docker Hub manifest digest: ' + $registryRefs[0])
                         } finally {
                             if ($safeConfigPath -and (Test-Path -LiteralPath $configPath)) {
@@ -182,11 +193,39 @@ pipeline {
                 }
             }
         }
+
+        stage('TEST AWS CREDENTIALS') {
+            when { expression { params.DEPLOY_TO_EKS == true } }
+            steps {
+                powershell(script: '& ./ci/eks-infra.ps1 -Action VerifyAws')
+            }
+        }
+
+        stage('SETUP TERRAFORM') {
+            when { expression { params.DEPLOY_TO_EKS == true } }
+            steps {
+                powershell(script: '& ./ci/eks-infra.ps1 -Action Terraform')
+            }
+        }
+
+        stage('UPDATE KUBECONFIG') {
+            when { expression { params.DEPLOY_TO_EKS == true } }
+            steps {
+                powershell(script: '& ./ci/eks-infra.ps1 -Action Kubeconfig')
+            }
+        }
+
+        stage('DEPLOY TO AWS KUBERNETES') {
+            when { expression { params.DEPLOY_TO_EKS == true } }
+            steps {
+                powershell(script: '& ./ci/eks-rollout.ps1')
+            }
+        }
     }
 
     post {
         success {
-            archiveArtifacts artifacts: 'target/*.jar, target/site/jacoco/**', fingerprint: true
+            archiveArtifacts artifacts: 'target/*.jar, target/site/jacoco/**, target/dockerhub-image.txt', fingerprint: true
         }
     }
 }
