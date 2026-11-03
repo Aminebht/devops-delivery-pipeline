@@ -244,3 +244,33 @@ Après un redémarrage du PC, démarrer les services Docker nécessaires puis re
 ```
 
 Le helper réutilise le processus existant si son identité est confirmée. Aucun service Windows ni tâche planifiée ne démarre automatiquement ce nœud. Les journaux de connexion restent dans `Foyer-Jenkins/logs/` ; les secrets et la configuration locale restent hors des fichiers versionnés.
+
+## Image Docker locale
+
+Construire le JAR Spring Boot avec `mvnw.cmd clean verify` et les paramètres MySQL de test décrits plus haut, ou récupérer le JAR SNAPSHOT archivé par Jenkins dans `target/`. Depuis la racine du projet, construire l’image.
+
+```powershell
+docker build -t foyer-app:local .
+```
+
+L’image utilise Java 17 et exécute l’application sans privilèges root. Le contexte Docker contient uniquement les fichiers de construction et le JAR. Configurer MySQL au démarrage du conteneur avec les variables Spring.
+
+Sur ce poste, créer une fois le réseau local et y connecter le conteneur MySQL existant.
+
+```powershell
+docker network create foyer-app-net
+docker network connect foyer-app-net foyer-mysql
+```
+
+Lancer l’application avec les identifiants MySQL du fichier local ignoré par Git.
+
+```powershell
+$db = ConvertFrom-StringData (Get-Content '.env.local' -Raw)
+$env:SPRING_DATASOURCE_URL = "jdbc:mysql://foyer-mysql:3306/$($db.MYSQL_DATABASE)?serverTimezone=UTC"
+$env:SPRING_DATASOURCE_USERNAME = $db.MYSQL_USER
+$env:SPRING_DATASOURCE_PASSWORD = $db.MYSQL_PASSWORD
+docker run -d --name foyer-app-local --network foyer-app-net --publish 127.0.0.1:18082:8082 --env SPRING_DATASOURCE_URL --env SPRING_DATASOURCE_USERNAME --env SPRING_DATASOURCE_PASSWORD --env SPRING_JPA_HIBERNATE_DDL_AUTO=none foyer-app:local
+Invoke-WebRequest 'http://127.0.0.1:18082/tpFoyer17/api/foyers/getAll'
+```
+
+Le démarrage utilise la base locale déjà préparée. Le port 18082 est accessible sur le PC et Swagger se trouve sous `/tpFoyer17/swagger-ui/index.html`.
