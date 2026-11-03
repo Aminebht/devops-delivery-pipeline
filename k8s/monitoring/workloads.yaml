@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: foyer-prometheus
+spec:
+  selector:
+    app: foyer-prometheus
+  ports:
+    - port: 9090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: foyer-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: foyer-prometheus
+  template:
+    metadata:
+      labels:
+        app: foyer-prometheus
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: prom/prometheus@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.retention.time=24h
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: foyer-prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: foyer-grafana
+spec:
+  selector:
+    app: foyer-grafana
+  ports:
+    - port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: foyer-grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: foyer-grafana
+  template:
+    metadata:
+      labels:
+        app: foyer-grafana
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: grafana
+          image: grafana/grafana@sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f
+          env:
+            - name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - name: datasource
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboard
+              mountPath: /var/lib/grafana/foyer-dashboards
+              readOnly: true
+      volumes:
+        - name: datasource
+          configMap:
+            name: foyer-grafana-datasource
+        - name: provider
+          configMap:
+            name: foyer-grafana-provider
+        - name: dashboard
+          configMap:
+            name: foyer-grafana-dashboard
