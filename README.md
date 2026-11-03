@@ -226,3 +226,21 @@ Les corrections d’entrée API utilisent des DTO explicites. Les routes et les 
 La validité d’une réservation (`estValide`) est calculée côté serveur et reste présente dans les réponses. Un client ne peut plus la changer dans le corps de la requête de mise à jour : la valeur stockée est préservée. Une entité absente dans les recherches par identifiant renvoie HTTP 404. Les tests `RequestDtoControllerTest` et `MissingEntityServiceTest` vérifient ces corrections en complément des huit tests CRUD individuels.
 
 La commande d’analyse, les résultats initiaux, les corrections, les tests et les résultats suivants sont conservés dans la trace du projet, hors du dépôt Git. Aucune règle n’est désactivée et aucun fichier source n’est exclu pour faire passer l’analyse.
+
+## Pipeline Jenkins
+
+Le `Jenkinsfile` cible un agent Windows séparé du contrôleur Jenkins Docker. Le nœud Windows `Foyer-Jenkins` porte le label `foyer-windows`, dispose d’un exécuteur et tourne avec Java 21 ; l’outil JDK Jenkins `foyer-jdk17` sélectionne Java 17 pour compiler et tester l’application. Git et `mvnw.cmd` sont utilisés sur cet agent. MySQL (`127.0.0.1:3306`), SonarQube (`127.0.0.1:9000`) et Nexus (`127.0.0.1:8081`) doivent être démarrés sur le même PC.
+
+Créer ces credentials Jenkins avec les identifiants exacts : `foyer-github-read` (clé SSH de lecture seule pour le dépôt), `foyer-mysql-test-password` (mot de passe du compte MySQL `foyer_test`), `foyer-sonar-token` (token d’analyse) et `foyer-nexus-deploy` (credential nom/mot de passe du compte de déploiement). Aucun secret ne se trouve dans le dépôt.
+
+Pour le premier job, utiliser un pipeline avec script inline en copiant le contenu du `Jenkinsfile` ; il fait lui-même le checkout explicite de `development`. Une fois ce fichier validé et publié, le job pourra passer à « Pipeline script from SCM » avec ce dépôt, la branche `development` et le chemin `Jenkinsfile`.
+
+Le pipeline compile, exécute les tests et la couverture, attend le quality gate Sonar avant le déploiement Maven vers Nexus, puis archive le JAR et les rapports JaCoCo après succès. Le premier build du job local `ICE5-G10-foyer` a réussi : 21 tests publiés dans JUnit, aucun échec ni test ignoré, gate Sonar passé et JAR Nexus identique au JAR archivé par Jenkins. La phase Maven `deploy` relance les tests avec le même compte MySQL dédié ; aucun test n’est désactivé. Cette validation utilise le Jenkinsfile candidat chargé en script inline et les sources de `development` ; publier le Jenkinsfile après revue avant de passer le job en configuration SCM.
+
+Après un redémarrage du PC, démarrer les services Docker nécessaires puis relancer le nœud Windows local avec le script préparé hors du dépôt :
+
+```powershell
+& (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Foyer-Jenkins\Start-Agent.ps1')
+```
+
+Le helper réutilise le processus existant si son identité est confirmée. Aucun service Windows ni tâche planifiée ne démarre automatiquement ce nœud. Les journaux de connexion restent dans `Foyer-Jenkins/logs/` ; les secrets et la configuration locale restent hors des fichiers versionnés.
