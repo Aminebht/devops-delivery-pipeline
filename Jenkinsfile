@@ -103,6 +103,7 @@ pipeline {
                     if (-not (Test-Path -LiteralPath 'target\\tpFoyer-17-0.0.1-SNAPSHOT.jar' -PathType Leaf)) {
                         throw 'The tested Maven JAR expected by the Dockerfile is missing.'
                     }
+                    $env:Path = (Split-Path -Parent $docker) + ';' + $env:Path
                     & $docker --host $env:DOCKER_HOST build --file Dockerfile --label "org.opencontainers.image.revision=$revision" --tag "${imageRepository}:$buildNumber" .
                     if ($LASTEXITCODE -ne 0) { throw 'Docker image build failed.' }
                 ''')
