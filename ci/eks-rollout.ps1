@@ -10,9 +10,6 @@ $namespace = 'foyer-eks'
 $context = 'foyer-eks'
 $pullSecretName = 'foyer-dockerhub-pull'
 $databaseSecretName = 'foyer-mysql'
-$pvName = 'foyer-mysql-hostpath'
-$storageClass = 'foyer-eks-static-hostpath-v1'
-$hostPath = '/var/lib/foyer-eks/mysql'
 $port = 18085
 
 if (!$workspace -or !$repository -or $repository -notmatch '^[a-z0-9]+(?:[._-][a-z0-9]+)*/[a-z0-9]+(?:[._-][a-z0-9]+)*$') {
@@ -74,9 +71,6 @@ $readyWorkers = @($nodes | Where-Object {
     $ready.Count -gt 0 -and $roles.Count -eq 0
 })
 if ($readyWorkers.Count -ne 1) { throw "Expected one Ready EKS worker; found $($readyWorkers.Count)." }
-$workerName = [string]$readyWorkers[0].metadata.name
-$workerHostname = [string]$readyWorkers[0].metadata.labels.'kubernetes.io/hostname'
-if (!$workerHostname) { throw 'The Ready worker has no Kubernetes hostname label.' }
 
 if (!(Invoke-Kubectl @('get', 'namespace', $namespace, '--ignore-not-found', '-o', 'name'))) {
     Invoke-Kubectl @('create', 'namespace', $namespace) | Out-Null
@@ -116,33 +110,11 @@ if (!$existingDatabaseSecret) {
 }
 Remove-Variable existingDatabaseSecret -ErrorAction SilentlyContinue
 
-$existingPvJson = Invoke-Kubectl @('get', 'pv', $pvName, '--ignore-not-found', '-o', 'json')
-if ($existingPvJson) {
-    $existingPv = $existingPvJson | ConvertFrom-Json
-    $nodeAffinity = $existingPv.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions | Where-Object { $_.key -ceq 'kubernetes.io/hostname' } | Select-Object -First 1
-    if ($existingPv.spec.hostPath.path -cne $hostPath -or $existingPv.spec.storageClassName -cne $storageClass -or $existingPv.spec.persistentVolumeReclaimPolicy -cne 'Retain' -or $nodeAffinity.values[0] -cne $workerHostname) {
-        throw 'The existing MySQL PV differs from this target; refusing to repurpose its data.'
-    }
-} else {
-    $pv = @{ apiVersion='v1'; kind='PersistentVolume'; metadata=@{ name=$pvName; labels=@{ app='foyer'; component='mysql-data' } }; spec=@{ capacity=@{ storage='1Gi' }; accessModes=@('ReadWriteOnce'); persistentVolumeReclaimPolicy='Retain'; storageClassName=$storageClass; hostPath=@{ path=$hostPath; type='DirectoryOrCreate' }; nodeAffinity=@{ required=@{ nodeSelectorTerms=@(@{ matchExpressions=@(@{ key='kubernetes.io/hostname'; operator='In'; values=@($workerHostname) }) }) } } } }
-    $json = $pv | ConvertTo-Json -Depth 10 -Compress
-    try { $json | & $kubectl --kubeconfig $kubeconfig --context $context apply -f - | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'Could not create the static MySQL PV.' } }
-    finally { Remove-Variable json, pv -ErrorAction SilentlyContinue }
-}
-
-$mysqlManifestPath = Join-Path $workspace 'k8s\local\mysql.yaml'
+$mysqlManifestPath = Join-Path $workspace 'k8s\eks\mysql.yaml'
 $foyerManifestPath = Join-Path $workspace 'k8s\local\foyer.yaml'
 foreach ($manifest in @($mysqlManifestPath, $foyerManifestPath)) { if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw "Required manifest not found: $manifest" } }
-$mysqlManifest = Get-Content -LiteralPath $mysqlManifestPath -Raw
-$documents = [regex]::Split($mysqlManifest, '(?m)^---[ \t]*\r?\n')
-if ($documents[0] -notmatch '(?m)^kind:\s*PersistentVolumeClaim\s*$' -or $documents[0] -notmatch '(?m)^metadata:\s*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+name:\s*mysql-data\s*$' -or $documents[0] -match '(?m)^\s*(volumeName|storageClassName):') {
-    throw 'mysql.yaml no longer begins with the expected unbound mysql-data PVC.'
-}
-$documents[0] = ([regex]::new('(?m)^spec:\s*\r?\n')).Replace($documents[0], "spec:`n  volumeName: $pvName`n  storageClassName: $storageClass`n", 1)
-$patchedMysql = $documents -join "`n---`n"
-$patchedMysql | & $kubectl --kubeconfig $kubeconfig --context $context -n $namespace apply -f - | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not apply the MySQL manifest with the prebound PVC.' }
-Invoke-Kubectl @('rollout', 'status', 'deployment/mysql', '-n', $namespace, '--timeout=6m') | Out-Null
+Invoke-Kubectl @('apply', '-n', $namespace, '-f', $mysqlManifestPath)
+Invoke-Kubectl @('rollout', 'status', 'deployment/mysql', '-n', $namespace, '--timeout=6m')
 
 $foyerManifest = Get-Content -LiteralPath $foyerManifestPath -Raw
 if ($foyerManifest -match '(?im)^\s*type:\s*LoadBalancer\s*$') { throw 'foyer.yaml requests public LoadBalancer exposure.' }
@@ -154,8 +126,6 @@ $foyerManifest | & $kubectl --kubeconfig $kubeconfig --context $context -n $name
 if ($LASTEXITCODE -ne 0) { throw 'Could not apply the digest-pinned Foyer manifest.' }
 Invoke-Kubectl @('rollout', 'status', 'deployment/foyer', '-n', $namespace, '--timeout=6m') | Out-Null
 
-$pvc = Invoke-Kubectl @('get', 'pvc', 'mysql-data', '-n', $namespace, '-o', 'json') | ConvertFrom-Json
-if ($pvc.status.phase -cne 'Bound' -or $pvc.spec.volumeName -cne $pvName) { throw 'MySQL PVC is not Bound to the intended retained PV.' }
 $deployment = Invoke-Kubectl @('get', 'deployment', 'foyer', '-n', $namespace, '-o', 'json') | ConvertFrom-Json
 $deploymentImage = [string]$deployment.spec.template.spec.containers[0].image
 if ($deploymentImage -cne $image) { throw 'Foyer deployment does not use the verified repository digest.' }
@@ -186,10 +156,10 @@ try {
     if ($api.StatusCode -ne 200) { throw "Foyer API returned HTTP $($api.StatusCode), expected 200." }
     if ($api.Content.TrimStart() -notmatch '^\[') { throw 'The Foyer API did not return a JSON array.' }
     $rows = $api.Content | ConvertFrom-Json
-    $services = Invoke-Kubectl @('get', 'deployments,services,pods,pvc', '-n', $namespace, '-o', 'wide')
+    $services = Invoke-Kubectl @('get', 'deployments,services,pods', '-n', $namespace, '-o', 'wide')
     $services
     Write-Output "Verified image: $image"
-    Write-Output "MySQL PVC: $($pvc.status.phase) -> $($pvc.spec.volumeName); pod: $($pod.metadata.name) Ready."
+    Write-Output "Foyer pod: $($pod.metadata.name) Ready."
     $rowCount = if ($null -eq $rows) { 0 } else { @($rows).Count }
     Write-Output "Smoke tests: Swagger HTTP $($swagger.StatusCode); Foyer API HTTP $($api.StatusCode); rows $rowCount."
 } finally {
