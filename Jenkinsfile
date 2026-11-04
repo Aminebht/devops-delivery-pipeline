@@ -13,6 +13,7 @@ pipeline {
     }
 
     parameters {
+        string(name: 'NOTIFICATION_EMAIL', defaultValue: '', description: 'Optional email address for the final build result.')
         string(name: 'DOCKERHUB_REPOSITORY', defaultValue: '', description: 'Optional Docker Hub namespace/repository; empty builds a local-only image.')
         booleanParam(name: 'DEPLOY_TO_EKS', defaultValue: false, description: 'Run the reviewed Terraform plan and deploy the verified Docker Hub image to the Learner Lab EKS cluster.')
         booleanParam(name: 'EKS_APPROVE_CREATE', defaultValue: false, description: 'Allow Terraform to create the approved EKS cluster and one worker if both are absent.')
@@ -226,6 +227,23 @@ pipeline {
     post {
         success {
             archiveArtifacts artifacts: 'target/*.jar, target/site/jacoco/**, target/dockerhub-image.txt', fingerprint: true
+        }
+        cleanup {
+            script {
+                def recipient = params.NOTIFICATION_EMAIL?.trim()
+                if (recipient) {
+                    if (recipient ==~ /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) {
+                        catchError(buildResult: 'SUCCESS', stageResult: 'SUCCESS', catchInterruptions: false,
+                                   message: 'Could not send the build result email.') {
+                            mail to: recipient,
+                                 subject: "[Foyer] ${currentBuild.currentResult} - build #${env.BUILD_NUMBER}",
+                                 body: "Job: ${env.JOB_NAME}\nResult: ${currentBuild.currentResult}\nBuild: ${env.BUILD_URL}"
+                        }
+                    } else {
+                        echo 'NOTIFICATION_EMAIL must be one email address. Notification skipped.'
+                    }
+                }
+            }
         }
     }
 }

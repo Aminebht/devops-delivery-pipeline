@@ -275,6 +275,14 @@ Invoke-WebRequest 'http://127.0.0.1:18082/tpFoyer17/api/foyers/getAll'
 
 Le démarrage utilise la base locale déjà préparée. Le port 18082 est accessible sur le PC et Swagger se trouve sous `/tpFoyer17/swagger-ui/index.html`.
 
+### Notifications par email
+
+Dans **Manage Jenkins → System → E-mail Notification**, configurer le serveur SMTP et son port. Pour un serveur externe, utiliser les paramètres TLS et l’authentification du fournisseur. Configurer l’adresse d’expédition dans **Jenkins Location**. Les identifiants SMTP restent dans Jenkins.
+
+Pour la démonstration locale, le contrôleur et Mailpit partagent un réseau Docker. Le serveur SMTP est `foyer-mailpit` sur le port `1025`, et la boîte de test est accessible à l’adresse `http://127.0.0.1:18025`. Mailpit capture les messages dans cette boîte locale.
+
+Dans **Build with Parameters**, renseigner `NOTIFICATION_EMAIL` avec une adresse unique. Utiliser `foyer-notify@example.test` avec Mailpit. Le message contient le résultat, le numéro et le lien du build. Si le champ est vide, Jenkins n’envoie aucun message. Un échec SMTP est consigné et le résultat du build est conservé.
+
 ## Publication Docker Hub avec Jenkins
 
 Après les tests, le quality gate SonarQube et la publication Nexus, `DOCKER BUILD` construit l’image avec le JAR Maven et le `Dockerfile` du dépôt. Le tag reprend le numéro du build Jenkins. Le label OCI `org.opencontainers.image.revision` indique le SHA Git complet. L’agent Windows utilise le moteur Linux de Docker Desktop.
