@@ -1,0 +1,147 @@
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M4 24h24M6 13l10-6 10 6H6Zm3 3v8m7-8v8m7-8v8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span>Foyer <span class="brand-divider">/</span> Campus</span>
+    </div>
+    <span class="masthead-label">Hébergement universitaire</span>
+  </div>
+</header>
+
+<main class="page">
+  <section class="intro" aria-labelledby="page-title">
+    <div class="intro-copy">
+      <p class="eyebrow"><span></span> Gestion du campus</p>
+      <h1 id="page-title">Les foyers</h1>
+      <p class="intro-description">Consulte et mets à jour le registre des foyers universitaires.</p>
+    </div>
+    <svg class="campus-art" viewBox="0 0 370 188" fill="none" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="17" height="17" patternUnits="userSpaceOnUse">
+          <path d="M17 0H0v17" stroke="#f8e7bc" stroke-opacity=".18" stroke-width=".8"/>
+        </pattern>
+      </defs>
+      <path fill="url(#grid)" d="M20 0h350v188H20z"/>
+      <circle cx="264" cy="76" r="54" stroke="#e8c687" stroke-opacity=".42" stroke-dasharray="3 6"/>
+      <path d="M33 149h315M53 155h262M93 148V93l53-24 53 24v55m-96-51h86m-76 5v39m20-39v39m27-39v39m20-39v39M208 148V79l49-25 48 25v69m-94-61h91m-75 10v14m18-14v14m21-14v14m18-14v14m-57 9v14m18-14v14m21-14v14m18-14v14M73 148v-22m-11 7 11-19 10 19m241 15v-29m-11 9 11-19 10 19" stroke="#e5c386" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M146 69V56m0 0 17 4-17 4m112-10V39m0 0 16 4-16 4" stroke="#f6e3b8" stroke-width="1.45" stroke-linecap="round"/>
+      <path d="M116 148h59m-49 5h39m61-5h59" stroke="#f6e3b8" stroke-width="1.45" stroke-linecap="round"/>
+    </svg>
+  </section>
+
+  <div class="workspace" [class.has-editor]="editor() !== null">
+    <section class="register" aria-labelledby="register-title" [attr.aria-busy]="loading()">
+      <div class="register-top">
+        <div>
+          <p class="section-index">Registre</p>
+          <h2 id="register-title">Liste des foyers</h2>
+        </div>
+        <button type="button" class="button primary" (click)="openEditor()" [disabled]="busy() || loading() || listError() || editor() !== null">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          Ajouter un foyer
+        </button>
+      </div>
+
+      <div class="register-tools">
+        <label class="search">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6" stroke="currentColor" stroke-width="1.7"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="sr-only">Rechercher par nom</span>
+          <input type="search" placeholder="Rechercher par nom" #searchBox [value]="search()" (input)="search.set(searchBox.value)" />
+        </label>
+        @if (!loading() && !listError()) {
+          <span class="count">{{ visibleFoyers().length }} {{ visibleFoyers().length === 1 ? 'foyer' : 'foyers' }}</span>
+        }
+      </div>
+
+      @if (notice()) {
+        <p class="notice" role="status">{{ notice() }}</p>
+      }
+      @if (loading()) {
+        <p class="list-state" role="status">Chargement des foyers…</p>
+      } @else if (listError()) {
+        <div class="list-state" role="alert">
+          <p>Impossible de charger les foyers.</p>
+          <button type="button" class="button secondary" (click)="load()">Réessayer</button>
+        </div>
+      } @else if (visibleFoyers().length === 0) {
+        <div class="list-state">
+          @if (search().trim()) {
+            <p>Aucun foyer ne correspond à cette recherche.</p>
+            <button type="button" class="button secondary" (click)="search.set('')">Effacer la recherche</button>
+          } @else {
+            <p>Le registre est vide.</p>
+            <p class="state-hint">Ajoute un premier foyer pour renseigner son nom et sa capacité.</p>
+          }
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">ID</th><th scope="col">Nom du foyer</th><th scope="col">Capacité</th><th scope="col" class="actions-head">Actions</th></tr>
+            </thead>
+            <tbody>
+              @for (foyer of visibleFoyers(); track foyer.idFoyer) {
+                <tr>
+                  <td class="id">#{{ foyer.idFoyer }}</td>
+                  <th scope="row" class="foyer-name">{{ foyer.nomFoyer || 'Foyer sans nom' }}</th>
+                  <td class="capacity"><span>{{ numberFormat.format(foyer.capaciteFoyer) }}</span><span class="capacity-unit"> places</span></td>
+                  <td class="row-actions">
+                    <button type="button" class="icon-button" title="Modifier" [attr.aria-label]="'Modifier ' + (foyer.nomFoyer || 'le foyer')" [disabled]="busy() || editor() !== null" (click)="openEditor(foyer)">
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6 4 4M5 19l4-.8L19 8l-4-4L5 14l-1 5h1Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button type="button" class="icon-button delete-icon" title="Supprimer" [attr.aria-label]="'Supprimer ' + (foyer.nomFoyer || 'le foyer')" [disabled]="busy() || editor() !== null" (click)="askToDelete(foyer)">
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 7h15M9 7V4.5h6V7m2.5 0-.6 12.5h-9.8L6.5 7m4 3.5v5m3-5v5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    @if (editor(); as current) {
+      <section class="editor" aria-labelledby="editor-title">
+        <p class="section-index">Fiche foyer</p>
+        <h2 id="editor-title">{{ current === 'new' ? 'Ajouter un foyer' : 'Modifier le foyer' }}</h2>
+        <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+          <label for="foyer-name">Nom du foyer</label>
+          <input id="foyer-name" #foyerName formControlName="nomFoyer" maxlength="255" required
+            [attr.aria-invalid]="form.controls.nomFoyer.touched && form.controls.nomFoyer.invalid"
+            aria-describedby="name-error" />
+          @if (form.controls.nomFoyer.touched && form.controls.nomFoyer.invalid) {
+            <p id="name-error" class="field-error">Saisis un nom de 1 à 255 caractères.</p>
+          }
+          <label for="foyer-capacity">Capacité <span>en places</span></label>
+          <input id="foyer-capacity" type="number" min="1" step="1" required formControlName="capaciteFoyer"
+            [attr.aria-invalid]="form.controls.capaciteFoyer.touched && form.controls.capaciteFoyer.invalid"
+            aria-describedby="capacity-error" />
+          @if (form.controls.capaciteFoyer.touched && form.controls.capaciteFoyer.invalid) {
+            <p id="capacity-error" class="field-error">Saisis un nombre entier supérieur à zéro.</p>
+          }
+          @if (actionError()) { <p class="field-error" role="alert">{{ actionError() }}</p> }
+          <div class="form-actions">
+            <button type="button" class="button secondary" (click)="closeEditor()" [disabled]="busy()">Annuler</button>
+            <button type="submit" class="button primary" [disabled]="busy()">{{ busy() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+          </div>
+        </form>
+      </section>
+    }
+  </div>
+</main>
+
+<dialog #confirmation aria-labelledby="confirm-title" aria-describedby="confirm-description" (close)="resetConfirmation()" (cancel)="busy() && $event.preventDefault()">
+  <p class="section-index">Suppression</p>
+  <h2 id="confirm-title">Supprimer ce foyer ?</h2>
+  <p id="confirm-description">Le foyer <strong>« {{ deleteTarget()?.nomFoyer || 'Foyer sans nom' }} »</strong> sera supprimé du registre. Cette action est définitive.</p>
+  @if (actionError()) { <p class="field-error" role="alert">{{ actionError() }}</p> }
+  <div class="form-actions">
+    <button type="button" class="button secondary" autofocus (click)="closeConfirmation()" [disabled]="busy()">Annuler</button>
+    <button type="button" class="button danger" (click)="deleteFoyer()" [disabled]="busy()">{{ busy() ? 'Suppression…' : 'Supprimer le foyer' }}</button>
+  </div>
+</dialog>

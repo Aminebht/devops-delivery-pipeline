@@ -1,0 +1,5 @@
+{
+  "/tpFoyer17/api/foyers/**": {
+    "target": "http://127.0.0.1:8082"
+  }
+}

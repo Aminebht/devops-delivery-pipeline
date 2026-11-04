@@ -290,3 +290,15 @@ Après les tests, le quality gate SonarQube et la publication Nexus, `DOCKER BUI
 Laisser `DOCKERHUB_REPOSITORY` vide pour obtenir l’image locale `foyer-app:<BUILD_NUMBER>`. Pour publier, utiliser **Build with Parameters**, puis indiquer un dépôt Docker Hub existant au format `namespace/repository`. Créer au préalable le credential Jenkins `foyer-dockerhub` de type **Username with password**. Saisir le nom du compte Docker Hub et un jeton avec droits de lecture et d’écriture.
 
 `DOCKER HUB PUSH` publie le tag du numéro de build et le tag du SHA Git complet. Jenkins récupère ensuite le tag SHA depuis Docker Hub et vérifie que l’identifiant de l’image correspond au résultat du build. Le digest affiché permet de retrouver précisément l’image pour le déploiement suivant.
+
+## Interface Angular
+
+Démarrer l’API Spring Boot et MySQL avec la configuration locale décrite plus haut. L’API Foyer doit répondre sur `http://127.0.0.1:8082/tpFoyer17/api/foyers/getAll`.
+
+```powershell
+cd frontend
+npm ci
+npm start
+```
+
+Ouvrir [Foyer Campus](http://127.0.0.1:4200). Le serveur Angular transmet les requêtes Foyer à l’API Spring Boot via `src/proxy.conf.json`. La page permet de rechercher, ajouter, modifier et supprimer des foyers. Depuis `frontend`, exécuter `npm run build` pour compiler les fichiers statiques.
