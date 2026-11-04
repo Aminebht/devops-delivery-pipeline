@@ -302,3 +302,5 @@ npm start
 ```
 
 Ouvrir [Foyer Campus](http://127.0.0.1:4200). Le serveur Angular transmet les requêtes Foyer à l’API Spring Boot via `src/proxy.conf.json`. La page permet de rechercher, ajouter, modifier et supprimer des foyers. Depuis `frontend`, exécuter `npm run build` pour compiler les fichiers statiques.
+
+Dans Jenkins, l’étape **BUILD ANGULAR** exécute `npm ci` puis `npm run build` dans `frontend/`. Elle archive les fichiers statiques de `dist/foyer-ui/browser/` avec leurs empreintes. Installer Node.js 24 sur l’agent Windows. Si Node.js ne figure pas dans son PATH, définir la variable d’environnement `FOYER_NODEJS_HOME` sur le nœud Jenkins avec le dossier contenant `node.exe` et `npm.cmd`.

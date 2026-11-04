@@ -48,6 +48,22 @@ pipeline {
             }
         }
 
+        stage('BUILD ANGULAR') {
+            steps {
+                dir('frontend') {
+                    script {
+                        def nodeHome = env.FOYER_NODEJS_HOME?.trim()
+                        withEnv(nodeHome ? ["PATH+NODEJS=${nodeHome}"] : []) {
+                            bat '@node --version'
+                            bat '@call npm.cmd ci --no-audit --no-fund'
+                            bat '@call npm.cmd run build'
+                        }
+                    }
+                }
+                archiveArtifacts artifacts: 'frontend/dist/foyer-ui/browser/**', fingerprint: true, allowEmptyArchive: false
+            }
+        }
+
         stage('BUILD') {
             steps {
                 bat '@call mvnw.cmd -B -ntp clean compile'
