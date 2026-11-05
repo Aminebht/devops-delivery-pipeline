@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: foyer-ui
+  labels:
+    app: foyer-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: foyer-ui
+  template:
+    metadata:
+      labels:
+        app: foyer-ui
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: foyer-dockerhub-pull
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: foyer-ui
+          image: aminebelhadj/ice5-g10-foyer:frontend-candidate
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: nginx-tmp
+              mountPath: /tmp
+      volumes:
+        - name: nginx-tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: foyer-ui
+  labels:
+    app: foyer-ui
+spec:
+  type: NodePort
+  selector:
+    app: foyer-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: 30080
+      protocol: TCP

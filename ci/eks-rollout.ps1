@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $workspace = $env:WORKSPACE
 $repository = $env:DOCKERHUB_REPOSITORY
 $artifactPath = Join-Path $workspace 'target\dockerhub-image.txt'
+$frontendArtifactPath = Join-Path $workspace 'target\dockerhub-frontend-image.txt'
 $kubeconfig = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Foyer-Terraform\kubeconfig'
 $localKubeconfig = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Foyer-Kubernetes\kubeconfig'
 $namespace = 'foyer-eks'
@@ -15,7 +16,7 @@ $port = 18085
 if (!$workspace -or !$repository -or $repository -notmatch '^[a-z0-9]+(?:[._-][a-z0-9]+)*/[a-z0-9]+(?:[._-][a-z0-9]+)*$') {
     throw 'WORKSPACE and a Docker Hub DOCKERHUB_REPOSITORY (namespace/repository) are required.'
 }
-foreach ($path in @($artifactPath, $kubeconfig)) {
+foreach ($path in @($artifactPath, $frontendArtifactPath, $kubeconfig)) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required file not found: $path" }
 }
 $env:AWS_PROFILE = 'default'
@@ -27,15 +28,21 @@ if ($awsCliDirectory) { $env:PATH = "$awsCliDirectory;$env:PATH" }
 $kubectl = (Get-Command kubectl.exe -ErrorAction SilentlyContinue).Source
 if (!$kubectl) { $kubectl = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\kubectl.exe' }
 if (!(Test-Path -LiteralPath $kubectl -PathType Leaf)) { throw 'kubectl.exe is missing from the Jenkins agent.' }
-$artifact = (Get-Content -LiteralPath $artifactPath -Raw).Trim()
-if ($artifact -match '@(sha256:[0-9a-f]{64})$') {
-    $artifactRepository = $artifact -replace '@sha256:[0-9a-f]{64}$', ''
-    if ($artifactRepository -notin @($repository, "docker.io/$repository", "index.docker.io/$repository")) {
-        throw 'The verified image artifact repository does not match DOCKERHUB_REPOSITORY.'
+function Read-VerifiedImage([string]$Path) {
+    $artifact = (Get-Content -LiteralPath $Path -Raw).Trim()
+    if ($artifact -notmatch '@(sha256:[0-9a-f]{64})$') {
+        throw 'The image artifact must contain the verified repository@sha256 reference.'
     }
     $digest = [regex]::Match($artifact, '@(sha256:[0-9a-f]{64})$').Groups[1].Value
-} else { throw 'dockerhub-image.txt must contain the verified repository@sha256 reference.' }
-$image = "$repository@$digest"
+    $artifactRepository = $artifact -replace '@sha256:[0-9a-f]{64}$', ''
+    if ($artifactRepository -cnotin @($repository, "docker.io/$repository", "index.docker.io/$repository")) {
+        throw 'The verified image artifact repository does not match DOCKERHUB_REPOSITORY.'
+    }
+    return "$repository@$digest"
+}
+$image = Read-VerifiedImage $artifactPath
+$digest = ($image -split '@')[1]
+$frontendImage = Read-VerifiedImage $frontendArtifactPath
 
 function Invoke-Kubectl {
     param([Parameter(Mandatory)][string[]]$Arguments, [switch]$Local)
@@ -137,6 +144,54 @@ if ([string]$pod.status.containerStatuses[0].imageID -notmatch ('@' + [regex]::E
 foreach ($service in @('mysql','foyer')) {
     if ((Invoke-Kubectl @('get', 'service', $service, '-n', $namespace, '-o', 'jsonpath={.spec.type}') | Select-Object -First 1).Trim() -cne 'ClusterIP') { throw "Service $service is not private ClusterIP." }
 }
+
+$frontendManifestPath = Join-Path $workspace 'k8s\eks\frontend.yaml'
+$frontendManifest = Get-Content -LiteralPath $frontendManifestPath -Raw
+$frontendImageLine = '(?m)^(\s*image:\s*)' + [regex]::Escape($repository) + ':frontend-candidate\s*$'
+if ([regex]::Matches($frontendManifest, $frontendImageLine).Count -ne 1) {
+    throw 'frontend.yaml must contain exactly one frontend-candidate image for DOCKERHUB_REPOSITORY.'
+}
+$frontendManifest = ([regex]::new($frontendImageLine)).Replace($frontendManifest, ('$1' + $frontendImage), 1)
+$frontendManifest | & $kubectl --kubeconfig $kubeconfig --context $context -n $namespace apply -f -
+if ($LASTEXITCODE -ne 0) { throw 'Could not apply the digest-pinned Angular frontend.' }
+Invoke-Kubectl @('rollout', 'status', 'deployment/foyer-ui', '-n', $namespace, '--timeout=6m')
+$frontendService = Invoke-Kubectl @('get', 'service', 'foyer-ui', '-n', $namespace, '-o', 'json') | ConvertFrom-Json
+$frontendDeployment = Invoke-Kubectl @('get', 'deployment', 'foyer-ui', '-n', $namespace, '-o', 'json') | ConvertFrom-Json
+if ($frontendService.spec.type -cne 'NodePort' -or @($frontendService.spec.ports).Count -ne 1 -or
+    $frontendService.spec.ports[0].nodePort -ne 30080 -or $frontendService.spec.ports[0].protocol -cne 'TCP' -or
+    $frontendDeployment.spec.template.spec.containers[0].image -cne $frontendImage) {
+    throw 'The frontend does not use the verified image and expected TCP NodePort 30080.'
+}
+$publicIp = [string]($readyWorkers[0].status.addresses | Where-Object type -ceq 'ExternalIP' | Select-Object -First 1).address
+if (!$publicIp) {
+    $instanceId = ([string]$readyWorkers[0].spec.providerID -split '/')[-1]
+    if ($instanceId -cnotmatch '^i-[0-9a-f]+$') { throw 'The worker has no valid EC2 instance identity.' }
+    $publicIp = (& aws.exe ec2 describe-instances --instance-ids $instanceId --profile default --region us-east-1 --query 'Reservations[0].Instances[0].PublicIpAddress' --output text --no-cli-pager).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the active worker public IPv4 address.' }
+}
+$address = $null
+if (![Net.IPAddress]::TryParse($publicIp, [ref]$address) -or $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
+    throw 'The worker has no public IPv4 address for NodePort access.'
+}
+$publicUrl = "http://${publicIp}:30080"
+$frontendResponse = $null
+for ($attempt = 0; $attempt -lt 12; $attempt++) {
+    try {
+        $frontendResponse = Invoke-WebRequest $publicUrl -UseBasicParsing -TimeoutSec 5
+        break
+    } catch { Start-Sleep -Seconds 3 }
+}
+if (!$frontendResponse -or $frontendResponse.StatusCode -ne 200 -or $frontendResponse.Content -notmatch 'Foyer Campus') {
+    throw 'The Angular NodePort did not return HTTP 200 with the expected application.'
+}
+$publicApi = Invoke-WebRequest "$publicUrl/tpFoyer17/api/foyers/getAll" -UseBasicParsing -TimeoutSec 15
+if ($publicApi.StatusCode -ne 200 -or $publicApi.Content.TrimStart() -notmatch '^\[') {
+    throw 'The public Angular endpoint could not reach the internal Foyer API.'
+}
+Set-Content -LiteralPath (Join-Path $workspace 'target\foyer-public-url.txt') -Value $publicUrl -Encoding ascii
+Write-Output "Public Angular URL: $publicUrl"
+Write-Output "Verified frontend image: $frontendImage"
+Write-Output 'Public frontend and proxied Foyer API returned HTTP 200.'
 
 $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
 try { $listener.Start() } catch { throw "Local verification port $port is already in use." } finally { $listener.Stop() }

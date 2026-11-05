@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!nginx.conf
+!dist/
+!dist/foyer-ui/
+!dist/foyer-ui/browser/
+!dist/foyer-ui/browser/**

@@ -304,3 +304,9 @@ npm start
 Ouvrir [Foyer Campus](http://127.0.0.1:4200). Le serveur Angular transmet les requêtes Foyer à l’API Spring Boot via `src/proxy.conf.json`. La page permet de rechercher, ajouter, modifier et supprimer des foyers. Depuis `frontend`, exécuter `npm run build` pour compiler les fichiers statiques.
 
 Dans Jenkins, l’étape **BUILD ANGULAR** exécute `npm ci` puis `npm run build` dans `frontend/`. Elle archive les fichiers statiques de `dist/foyer-ui/browser/` avec leurs empreintes. Installer Node.js 24 sur l’agent Windows. Si Node.js ne figure pas dans son PATH, définir la variable d’environnement `FOYER_NODEJS_HOME` sur le nœud Jenkins avec le dossier contenant `node.exe` et `npm.cmd`.
+
+### Frontend Angular sur EKS
+
+L’image du frontend contient les fichiers Angular compilés et Nginx. Le service Kubernetes `foyer-ui` expose le port TCP 30080 du worker EKS. Nginx transmet les appels `/tpFoyer17/api/foyers/` au service interne `foyer`. L’interface et les opérations CRUD sont publiques, en HTTP, pour les données de démonstration.
+
+Jenkins construit et publie les images backend et frontend dans le même dépôt Docker Hub. Les tags du frontend commencent par `frontend-`. Le déploiement utilise leurs digests vérifiés. L’adresse publique courante est archivée dans `target/foyer-public-url.txt`. La configuration du NodePort et de sa règle Terraform est décrite dans [terraform/README.md](terraform/README.md).

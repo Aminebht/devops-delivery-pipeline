@@ -133,6 +133,11 @@ pipeline {
                     $env:Path = (Split-Path -Parent $docker) + ';' + $env:Path
                     & $docker --host $env:DOCKER_HOST build --file Dockerfile --label "org.opencontainers.image.revision=$revision" --tag "${imageRepository}:$buildNumber" .
                     if ($LASTEXITCODE -ne 0) { throw 'Docker image build failed.' }
+                    if (-not (Test-Path -LiteralPath 'frontend/dist/foyer-ui/browser/index.html' -PathType Leaf)) {
+                        throw 'The compiled Angular application is missing.'
+                    }
+                    & $docker --host $env:DOCKER_HOST build --file frontend/Dockerfile --label "org.opencontainers.image.revision=$revision" --tag "${imageRepository}:frontend-$buildNumber" frontend
+                    if ($LASTEXITCODE -ne 0) { throw 'Frontend Docker image build failed.' }
                 ''')
             }
         }
@@ -173,30 +178,35 @@ pipeline {
                             [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
                             $env:DOCKERHUB_TOKEN | & $docker --host $env:DOCKER_HOST login --username $env:DOCKERHUB_USERNAME --password-stdin
                             if ($LASTEXITCODE -ne 0) { throw 'Docker Hub login failed.' }
-                            $buildTag = "${repository}:$buildNumber"
-                            $revisionTag = "${repository}:$revision"
-                            & $docker --host $env:DOCKER_HOST tag $buildTag $revisionTag
-                            if ($LASTEXITCODE -ne 0) { throw 'Could not create the Git revision image tag.' }
-                            $localImageId = (& $docker --host $env:DOCKER_HOST image inspect --format '{{.Id}}' $buildTag).Trim()
-                            if ($LASTEXITCODE -ne 0 -or -not $localImageId) { throw 'Could not inspect the locally built image.' }
-                            & $docker --host $env:DOCKER_HOST push $buildTag
-                            if ($LASTEXITCODE -ne 0) { throw 'Docker Hub build-number tag push failed.' }
-                            & $docker --host $env:DOCKER_HOST push $revisionTag
-                            if ($LASTEXITCODE -ne 0) { throw 'Docker Hub Git revision tag push failed.' }
+                            foreach ($component in @(
+                                @{prefix=''; artifact='target/dockerhub-image.txt'},
+                                @{prefix='frontend-'; artifact='target/dockerhub-frontend-image.txt'}
+                            )) {
+                                $buildTag = "${repository}:$($component.prefix)$buildNumber"
+                                $revisionTag = "${repository}:$($component.prefix)$revision"
+                                & $docker --host $env:DOCKER_HOST tag $buildTag $revisionTag
+                                if ($LASTEXITCODE -ne 0) { throw 'Could not create the Git revision image tag.' }
+                                $localImageId = (& $docker --host $env:DOCKER_HOST image inspect --format '{{.Id}}' $buildTag).Trim()
+                                if ($LASTEXITCODE -ne 0 -or -not $localImageId) { throw 'Could not inspect the locally built image.' }
+                                & $docker --host $env:DOCKER_HOST push $buildTag
+                                if ($LASTEXITCODE -ne 0) { throw 'Docker Hub build-number tag push failed.' }
+                                & $docker --host $env:DOCKER_HOST push $revisionTag
+                                if ($LASTEXITCODE -ne 0) { throw 'Docker Hub Git revision tag push failed.' }
 
-                            & $docker --host $env:DOCKER_HOST pull $revisionTag
-                            if ($LASTEXITCODE -ne 0) { throw 'Docker Hub Git revision tag pull failed.' }
-                            $pulledImageId = & $docker --host $env:DOCKER_HOST image inspect --format '{{.Id}}' $revisionTag
-                            if ($LASTEXITCODE -ne 0 -or $pulledImageId -ne $localImageId) {
-                                throw 'Pulled registry image does not match the locally built image.'
+                                & $docker --host $env:DOCKER_HOST pull $revisionTag
+                                if ($LASTEXITCODE -ne 0) { throw 'Docker Hub Git revision tag pull failed.' }
+                                $pulledImageId = & $docker --host $env:DOCKER_HOST image inspect --format '{{.Id}}' $revisionTag
+                                if ($LASTEXITCODE -ne 0 -or $pulledImageId -ne $localImageId) {
+                                    throw 'Pulled registry image does not match the locally built image.'
+                                }
+                                $repoDigests = & $docker --host $env:DOCKER_HOST image inspect --format '{{json .RepoDigests}}' $revisionTag
+                                if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the registry digest.' }
+                                $digestPattern = '^(docker.io/)?' + [regex]::Escape($repository) + '@sha256:[a-f0-9]{64}$'
+                                $registryRefs = @($repoDigests | ConvertFrom-Json | Where-Object { $_ -cmatch $digestPattern })
+                                if ($registryRefs.Count -ne 1) { throw 'Expected a single digest for the pulled repository.' }
+                                Set-Content -LiteralPath $component.artifact -Value $registryRefs[0] -Encoding Ascii
+                                Write-Output ('Verified Docker Hub manifest digest: ' + $registryRefs[0])
                             }
-                            $repoDigests = & $docker --host $env:DOCKER_HOST image inspect --format '{{json .RepoDigests}}' $revisionTag
-                            if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the registry digest.' }
-                            $digestPattern = '^(docker.io/)?' + [regex]::Escape($repository) + '@sha256:[a-f0-9]{64}$'
-                            $registryRefs = @($repoDigests | ConvertFrom-Json | Where-Object { $_ -cmatch $digestPattern })
-                            if ($registryRefs.Count -ne 1) { throw 'Expected a single digest for the pulled repository.' }
-                            Set-Content -LiteralPath 'target/dockerhub-image.txt' -Value $registryRefs[0] -Encoding Ascii
-                            Write-Output ('Verified Docker Hub manifest digest: ' + $registryRefs[0])
                         } finally {
                             if ($safeConfigPath -and (Test-Path -LiteralPath $configPath)) {
                                 $configFile = Join-Path $configPath 'config.json'
@@ -221,6 +231,7 @@ pipeline {
         stage('SETUP TERRAFORM') {
             when { expression { params.DEPLOY_TO_EKS == true } }
             steps {
+                powershell(script: '& ./ci/tests/eks-nodeport-plan.Tests.ps1')
                 powershell(script: '& ./ci/eks-infra.ps1 -Action Terraform')
             }
         }
@@ -242,7 +253,7 @@ pipeline {
 
     post {
         success {
-            archiveArtifacts artifacts: 'target/*.jar, target/site/jacoco/**, target/dockerhub-image.txt', fingerprint: true
+            archiveArtifacts artifacts: 'target/*.jar, target/site/jacoco/**, target/dockerhub*-image.txt, target/foyer-public-url.txt', fingerprint: true
         }
         cleanup {
             script {

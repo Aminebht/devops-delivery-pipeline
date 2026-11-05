@@ -67,3 +67,12 @@ resource "aws_eks_node_group" "foyer" {
     max_size     = 1
   }
 }
+
+resource "aws_vpc_security_group_ingress_rule" "frontend_nodeport" {
+  security_group_id = aws_eks_cluster.foyer.vpc_config[0].cluster_security_group_id
+  description       = "Public Foyer demo frontend"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 30080
+  to_port           = 30080
+}

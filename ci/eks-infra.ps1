@@ -90,6 +90,31 @@ function Invoke-Terraform([string[]]$Arguments, [int[]]$AcceptedExitCodes = @(0)
     return $code
 }
 
+function Assert-FrontendNodePortRule($Plan) {
+    $rules = @($Plan.resource_changes | Where-Object { $_.address -ceq 'aws_vpc_security_group_ingress_rule.frontend_nodeport' })
+    if ($rules.Count -ne 1 -or ($rules[0].change.actions -join ',') -cne 'create') {
+        throw 'Expected only creation of the public frontend NodePort rule.'
+    }
+    $rule = $rules[0].change.after
+    if ($rule.cidr_ipv4 -cne '0.0.0.0/0' -or $rule.ip_protocol -cne 'tcp' -or
+        $rule.from_port -ne 30080 -or $rule.to_port -ne 30080 -or
+        $rule.cidr_ipv6 -or $rule.referenced_security_group_id -or $rule.prefix_list_id) {
+        throw 'The public frontend rule must allow only IPv4 TCP port 30080.'
+    }
+    $cluster = $Plan.resource_changes | Where-Object { $_.address -ceq 'aws_eks_cluster.foyer' }
+    $group = $cluster.change.after.vpc_config[0].cluster_security_group_id
+    if ($group) {
+        if ($rule.security_group_id -cne $group) { throw 'The NodePort rule targets a different security group.' }
+    } else {
+        $config = $Plan.configuration.root_module.resources | Where-Object { $_.address -ceq 'aws_vpc_security_group_ingress_rule.frontend_nodeport' }
+        if (($cluster.change.actions -join ',') -cne 'create' -or
+            !$rules[0].change.after_unknown.security_group_id -or
+            'aws_eks_cluster.foyer' -cnotin @($config.expressions.security_group_id.references)) {
+            throw 'The NodePort rule must reference the approved EKS cluster security group.'
+        }
+    }
+}
+
 Set-AwsEnvironment
 
 switch ($Action) {
@@ -139,9 +164,15 @@ switch ($Action) {
             Write-Output 'Terraform plan is a no-op; the existing cluster and node group are unchanged.'
             break
         }
-        $expectedAddresses = @('aws_eks_cluster.foyer', 'aws_eks_node_group.foyer')
-        if ($cloudClusters -contains $clusterName -or $changes.Count -ne 2 -or $creates.Count -ne 2 -or (Compare-Object $expectedAddresses @($creates | ForEach-Object { $_.address }))) {
-            throw 'The plan is not limited to creating the approved cluster and node group; apply was refused.'
+        Assert-FrontendNodePortRule $plan
+        if ($cloudClusters -contains $clusterName -and $changes.Count -eq 1 -and $creates.Count -eq 1) {
+            Invoke-Terraform @('apply', '-input=false', '-no-color', '-lock-timeout=5m', $planPath) | Out-Null
+            Write-Output 'Applied the public frontend TCP 30080 rule to the existing EKS security group.'
+            break
+        }
+        $expectedAddresses = @('aws_eks_cluster.foyer', 'aws_eks_node_group.foyer', 'aws_vpc_security_group_ingress_rule.frontend_nodeport')
+        if ($cloudClusters -contains $clusterName -or $changes.Count -ne 3 -or $creates.Count -ne 3 -or (Compare-Object $expectedAddresses @($creates | ForEach-Object { $_.address }))) {
+            throw 'The plan is not limited to creating the approved cluster, node group, and NodePort rule; apply was refused.'
         }
         $cluster = ($creates | Where-Object type -eq 'aws_eks_cluster').change.after
         $nodes = ($creates | Where-Object type -eq 'aws_eks_node_group').change.after
