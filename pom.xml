@@ -15,6 +15,10 @@
     <description>tpFoyer-17</description>
     <properties>
         <java.version>17</java.version>
+        <!-- Boot 3.1.3 pins Lombok 1.18.28, which cannot compile on JDK 21+; 1.18.34 supports JDK 17 through 22. -->
+        <lombok.version>1.18.34</lombok.version>
+        <!-- Boot 3.1.3 pins Byte Buddy 1.14.7 (Mockito's mock engine), which supports at most Java 21. -->
+        <byte-buddy.version>1.14.19</byte-buddy.version>
         <jacoco.version>0.8.14</jacoco.version>
         <sonar.projectKey>ICE5-G10-foyer</sonar.projectKey>
         <sonar.projectName>ICE5 G10 Foyer</sonar.projectName>
@@ -32,6 +36,21 @@
         </snapshotRepository>
     </distributionManagement>
     <dependencies>
+        <!-- Log4j2 replaces Spring Boot's default Logback backend; code keeps logging through SLF4J (@Slf4j). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-log4j2</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
