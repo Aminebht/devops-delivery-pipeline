@@ -19,6 +19,11 @@ pipeline {
         booleanParam(name: 'EKS_APPROVE_CREATE', defaultValue: false, description: 'Allow Terraform to create the approved EKS cluster and one worker if both are absent.')
     }
 
+    // Start a build when GitHub's push webhook reaches Jenkins at /github-webhook/ (exposed through ngrok).
+    triggers {
+        githubPush()
+    }
+
     environment {
         FOYER_TEST_DB_HOST = '127.0.0.1'
         FOYER_TEST_DB_PORT = '3306'
