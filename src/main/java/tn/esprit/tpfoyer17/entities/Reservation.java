@@ -18,8 +18,8 @@ import java.util.Set;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class Reservation implements Serializable {
 
+    // Assigned by ReservationService (chambre + bloc + year); Hibernate cannot generate String ids.
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE)
     String idReservation;
 
     Date anneeUniversitaire;
