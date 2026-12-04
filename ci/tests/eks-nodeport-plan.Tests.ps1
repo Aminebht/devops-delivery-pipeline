@@ -66,3 +66,36 @@ $plan.resource_changes[1].change.after.vpc_config[0].cluster_security_group_id =
 $plan.resource_changes[0].change.after_unknown.security_group_id = $true
 Assert-Rejected $plan 'an unknown security group on an existing cluster'
 Write-Output 'NodePort plan checks passed for existing/new clusters and rejected unsafe changes.'
+
+$allowlist = $ast.Find({ param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Test-AllowlistOnlyUpdate'
+}, $true)
+if (!$allowlist) { throw 'The endpoint allowlist validator is missing.' }
+. ([scriptblock]::Create($allowlist.Extent.Text))
+
+# Shaped like `terraform show -json` for an in-place update of the cluster endpoint allowlist.
+function New-AllowlistPlan {
+    '{"resource_changes":[{"address":"aws_eks_cluster.foyer","mode":"managed","change":{"actions":["update"],
+      "before":{"name":"foyer-eks","version":"1.36","vpc_config":[{"endpoint_private_access":true,"endpoint_public_access":true,"public_access_cidrs":["198.51.100.1/32"],"subnet_ids":["subnet-a","subnet-b"]}]},
+      "after":{"name":"foyer-eks","version":"1.36","vpc_config":[{"endpoint_private_access":true,"endpoint_public_access":true,"public_access_cidrs":["203.0.113.7/32"],"subnet_ids":["subnet-a","subnet-b"]}]}}},
+     {"address":"aws_eks_node_group.foyer","mode":"managed","change":{"actions":["no-op"]}}]}' | ConvertFrom-Json
+}
+
+if (!(Test-AllowlistOnlyUpdate (New-AllowlistPlan) '203.0.113.7/32')) { throw 'The allowlist validator refused an allowlist-only update.' }
+if (Test-AllowlistOnlyUpdate (New-AllowlistPlan) '192.0.2.9/32') { throw 'The allowlist validator accepted a different address.' }
+$plan = New-AllowlistPlan
+$plan.resource_changes[0].change.after.vpc_config[0].public_access_cidrs = @('0.0.0.0/0')
+if (Test-AllowlistOnlyUpdate $plan '0.0.0.0/0') { throw 'The allowlist validator accepted an open endpoint.' }
+$plan = New-AllowlistPlan
+$plan.resource_changes[0].change.after.version = '1.37'
+if (Test-AllowlistOnlyUpdate $plan '203.0.113.7/32') { throw 'The allowlist validator accepted a Kubernetes version change.' }
+$plan = New-AllowlistPlan
+$plan.resource_changes[0].change.after.vpc_config[0].endpoint_private_access = $false
+if (Test-AllowlistOnlyUpdate $plan '203.0.113.7/32') { throw 'The allowlist validator accepted another endpoint change.' }
+$plan = New-AllowlistPlan
+$plan.resource_changes[1].change.actions = @('update')
+if (Test-AllowlistOnlyUpdate $plan '203.0.113.7/32') { throw 'The allowlist validator accepted a node group change.' }
+$plan = New-AllowlistPlan
+$plan.resource_changes[0].change.actions = @('delete', 'create')
+if (Test-AllowlistOnlyUpdate $plan '203.0.113.7/32') { throw 'The allowlist validator accepted replacing the cluster.' }
+Write-Output 'Endpoint allowlist checks passed and rejected every other cluster change.'

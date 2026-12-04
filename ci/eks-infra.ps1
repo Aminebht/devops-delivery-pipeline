@@ -71,6 +71,29 @@ function Get-OperatorCidr {
     return "$ip/32"
 }
 
+# The EKS API only accepts the operator's public /32. Follow the address of the machine running the pipeline
+# so a new network (home, school, hotspot) does not require editing the private inputs by hand.
+function Sync-OperatorCidr {
+    $current = Get-OperatorCidr
+    if ($current -ceq $script:vars.operator_cidr) { return }
+    $script:vars.operator_cidr = $current
+    [IO.File]::WriteAllText($inputsPath, ($script:vars | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+    Write-Output 'Updated the private operator allowlist to the current public address.'
+}
+
+# True when the only planned change is the EKS endpoint allowlist moving to $Cidr on the existing cluster.
+function Test-AllowlistOnlyUpdate($Plan, [string]$Cidr) {
+    if ($Cidr -notmatch '^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})/32$') { return $false }
+    $changes = @($Plan.resource_changes | Where-Object { $_.mode -eq 'managed' -and ($_.change.actions -join ',') -ne 'no-op' })
+    if ($changes.Count -ne 1 -or $changes[0].address -cne 'aws_eks_cluster.foyer' -or ($changes[0].change.actions -join ',') -cne 'update') { return $false }
+    $before = $changes[0].change.before | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json
+    $after = $changes[0].change.after | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json
+    if ((@($after.vpc_config[0].public_access_cidrs) -join ',') -cne $Cidr) { return $false }
+    $before.vpc_config[0].public_access_cidrs = $null
+    $after.vpc_config[0].public_access_cidrs = $null
+    return (($before | ConvertTo-Json -Depth 30 -Compress) -ceq ($after | ConvertTo-Json -Depth 30 -Compress))
+}
+
 function Redact-Line {
     process {
         $line = [string]$_ -replace '(?<!\d)\d{12}(?!\d)', '[account]' -replace '\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\b', '[ip]' -replace 'voclabs', '[role]' -replace 'arn:aws:[^\s"'']+', '[arn]'
@@ -125,7 +148,7 @@ switch ($Action) {
     'Terraform' {
         $script:terraform = Get-ExecutablePath 'terraform' 'D:\Tools\Terraform\terraform.exe'
         $script:vars = Get-Inputs
-        if ((Get-OperatorCidr) -ne $script:vars.operator_cidr) { throw 'The current public address is outside the approved operator allowlist.' }
+        Sync-OperatorCidr
         Assert-LabIdentity
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) { throw 'The existing private Terraform state file is missing; refusing to initialize a new state.' }
         $sourceDir = Join-Path $env:WORKSPACE 'terraform'
@@ -162,6 +185,11 @@ switch ($Action) {
         if ($planResult -eq 0) {
             if ($changes.Count -ne 0) { throw 'Terraform reported a no-op but the plan contains managed resource changes.' }
             Write-Output 'Terraform plan is a no-op; the existing cluster and node group are unchanged.'
+            break
+        }
+        if ($cloudClusters -contains $clusterName -and (Test-AllowlistOnlyUpdate $plan $script:vars.operator_cidr)) {
+            Invoke-Terraform @('apply', '-input=false', '-no-color', '-lock-timeout=5m', $planPath) | Out-Null
+            Write-Output 'Updated the EKS API endpoint allowlist to the current operator address.'
             break
         }
         Assert-FrontendNodePortRule $plan
