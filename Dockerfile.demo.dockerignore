@@ -1,0 +1,9 @@
+**
+!Dockerfile.demo
+!Dockerfile.demo.dockerignore
+!pom.xml
+!src/
+!src/main/
+!src/main/**
+!demo/
+!demo/smoke.sh

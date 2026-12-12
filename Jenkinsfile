@@ -19,7 +19,7 @@ pipeline {
         booleanParam(name: 'EKS_APPROVE_CREATE', defaultValue: false, description: 'Allow Terraform to create the approved EKS cluster and one worker if both are absent.')
     }
 
-    // Start a build when GitHub's push webhook reaches Jenkins at /github-webhook/ (exposed through ngrok).
+    // Start a build when GitHub's push webhook reaches Jenkins at /github-webhook/ (using the Jenkins URL configured for the job).
     triggers {
         githubPush()
     }
@@ -42,14 +42,7 @@ pipeline {
                         error('EKS_APPROVE_CREATE requires DEPLOY_TO_EKS.')
                     }
                 }
-                checkout([
-                    $class: 'GitSCM',
-                    branches: [[name: '*/development']],
-                    userRemoteConfigs: [[
-                        credentialsId: 'foyer-github-read',
-                        url: 'git@github.com:Aminebht/ICE5-G10-foyer.git'
-                    ]]
-                ])
+                checkout scm
             }
         }
 

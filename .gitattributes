@@ -4,3 +4,5 @@ mvnw text eol=lf
 *.pdf binary
 *.docx binary
 *.jar binary
+
+demo/*.sh text eol=lf
